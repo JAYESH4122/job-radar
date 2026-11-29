@@ -162,11 +162,11 @@ class GeminiScorer:
             client = genai.Client(api_key=settings.gemini_api_key)
         self.client = client
 
-    def _generate(self, prompt: str) -> str:
+    def _generate(self, prompt: str, model: str | None = None) -> str:
         from google.genai import types
 
         resp = self.client.models.generate_content(
-            model=self.settings.gemini_model,
+            model=model or self.settings.gemini_model,
             contents=prompt,
             config=types.GenerateContentConfig(
                 system_instruction=SYSTEM_PROMPT,
@@ -177,15 +177,21 @@ class GeminiScorer:
         )
         return resp.text or ""
 
-    def analyze(self, job: Job, bid_hint: str, attempts: int = 3) -> JobAnalysis | None:
+    def analyze(self, job: Job, bid_hint: str, attempts: int = 4) -> JobAnalysis | None:
         prompt = build_prompt(job, bid_hint)
         for attempt in range(1, attempts + 1):
+            # Last attempt falls back to a lighter model when the main one is overloaded.
+            model = self.settings.gemini_fallback_model if attempt == attempts and attempts > 2 else None
             try:
-                return parse_analysis(self._generate(prompt))
+                return parse_analysis(self._generate(prompt, model))
             except ValidationError as exc:
                 log.warning("Gemini output invalid for %s (attempt %d): %d errors", job.id, attempt, exc.error_count())
             except Exception as exc:  # API/network/quota errors
-                log.warning("Gemini call failed for %s (attempt %d): %s", job.id, attempt, type(exc).__name__)
+                log.warning(
+                    "Gemini call failed for %s (attempt %d): %s %s %s",
+                    job.id, attempt, type(exc).__name__, getattr(exc, "code", ""),
+                    str(getattr(exc, "message", "") or exc)[:150].replace("\n", " "),
+                )
                 if attempt < attempts:
                     self._sleep(15.0 * attempt)
                 continue

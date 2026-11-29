@@ -185,10 +185,10 @@ class FakeClient:
 
 
 def test_score_jobs_retries_then_succeeds_and_skips_failures():
-    client = FakeClient([RuntimeError("429"), analysis_json(), "garbage", "garbage", "garbage"])
+    client = FakeClient([RuntimeError("429"), analysis_json(), "garbage", "garbage", "garbage", "garbage"])
     scorer = GeminiScorer(SETTINGS, client=client, sleep=lambda s: None)
     jobs = [make_job(id="x:1", url="https://e.com/1"), make_job(id="x:2", url="https://e.com/2")]
     scored, analysed = score_jobs(jobs, SETTINGS, scorer)
     assert [s.job.id for s in scored] == ["x:1"]  # second job never validated
     assert [j.id for j in analysed] == ["x:1"]
-    assert client.calls == 5
+    assert client.calls == 6  # 2 for job 1, 4 attempts for job 2

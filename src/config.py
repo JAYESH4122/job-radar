@@ -163,6 +163,7 @@ def _float(name: str, default: float) -> float:
 class Settings:
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
+    gemini_fallback_model: str = "gemini-2.5-flash-lite"
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
     freelancer_oauth_token: str = ""  # optional
@@ -182,6 +183,7 @@ def load_settings() -> Settings:
     return Settings(
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
         gemini_model=os.getenv("GEMINI_MODEL", "").strip() or d.gemini_model,
+        gemini_fallback_model=os.getenv("GEMINI_FALLBACK_MODEL", "").strip() or d.gemini_fallback_model,
         telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
         telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID", "").strip(),
         freelancer_oauth_token=os.getenv("FREELANCER_OAUTH_TOKEN", "").strip(),

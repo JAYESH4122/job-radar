@@ -1,0 +1,60 @@
+name: Daily Job Radar
+
+on:
+  schedule:
+    - cron: '30 3 * * *'   # 03:30 UTC = 9:00 AM IST
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run (print digest, send nothing, keep seen_jobs.json)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # needed to commit data/seen_jobs.json
+
+concurrency:
+  group: job-radar
+  cancel-in-progress: false
+
+jobs:
+  radar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run job radar
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FREELANCER_OAUTH_TOKEN: ${{ secrets.FREELANCER_OAUTH_TOKEN }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            python -m src.main --dry-run
+          else
+            python -m src.main
+          fi
+
+      - name: Commit updated seen_jobs.json
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          if git diff --quiet -- data/seen_jobs.json; then
+            echo "No changes to seen_jobs.json"
+          else
+            git config user.name "job-radar-bot"
+            git config user.email "job-radar-bot@users.noreply.github.com"
+            git add data/seen_jobs.json
+            git commit -m "chore: update seen jobs [skip ci]"
+            git push
+          fi

@@ -53,7 +53,7 @@ python -m src.main
 | `TELEGRAM_CHAT_ID` | yes (to send) | Send any message to your new bot, then open `https://api.telegram.org/bot<TOKEN>/getUpdates` and copy `message.chat.id` |
 | `FREELANCER_OAUTH_TOKEN` | no | https://accounts.freelancer.com/settings/develop (the bot runs without it) |
 | `GEMINI_MODEL` | no | Defaults to `gemini-2.5-flash` |
-| `GEMINI_FALLBACK_MODEL` | no | Used after the main model fails twice for a job; defaults to `gemini-2.5-flash-lite` |
+| `GEMINI_FALLBACK_MODEL` | no | Used after the main model fails twice for a job; defaults to `gemini-3.5-flash-lite`; a model returning 404/429 is skipped for the rest of the run |
 
 ## GitHub Actions setup
 

@@ -156,6 +156,7 @@ class GeminiScorer:
     def __init__(self, settings: Settings, client=None, sleep: Callable[[float], None] = time.sleep):
         self.settings = settings
         self._sleep = sleep
+        self._dead: set[str] = set()
         if client is None:
             from google import genai  # lazy: dry-run without a key never needs the SDK
 
@@ -183,28 +184,42 @@ class GeminiScorer:
         plan = [primary] * per_model
         if fallback and fallback != primary:
             plan += [fallback] * per_model
-        return plan
+        return [m for m in plan if m not in self._dead]
 
     def analyze(self, job: Job, bid_hint: str, per_model: int = 2) -> JobAnalysis | None:
-        """Try the primary model; if it keeps failing, switch to the fallback model."""
+        """Try the primary model; if it keeps failing, switch to the fallback model.
+
+        A model that answers 404 (gone) or 429 (quota exhausted) is skipped for the rest of
+        the run instead of being retried.
+        """
         prompt = build_prompt(job, bid_hint)
         plan = self._models(per_model)
-        for attempt, model in enumerate(plan, 1):
+        attempt = 0
+        while plan:
+            model = plan.pop(0)
+            if model in self._dead:
+                continue
+            attempt += 1
             try:
                 return parse_analysis(self._generate(prompt, model))
             except ValidationError as exc:
                 log.warning("%s output invalid for %s (attempt %d): %d errors", model, job.id, attempt, exc.error_count())
                 delay = 2.0
             except Exception as exc:  # API/network/quota errors
+                code = getattr(exc, "code", None)
                 log.warning(
                     "%s call failed for %s (attempt %d): %s %s %s",
-                    model, job.id, attempt, type(exc).__name__, getattr(exc, "code", ""),
+                    model, job.id, attempt, type(exc).__name__, code or "",
                     str(getattr(exc, "message", "") or exc)[:150].replace("\n", " "),
                 )
                 delay = 5.0 * attempt
-            if attempt < len(plan):
-                if plan[attempt] != model:
-                    log.warning("switching %s -> %s for %s", model, plan[attempt], job.id)
+                if code in (404, 429):
+                    log.warning("skipping %s for the rest of this run", model)
+                    self._dead.add(model)
+                    plan = [m for m in plan if m != model]
+            if plan:
+                if plan[0] != model:
+                    log.warning("switching %s -> %s for %s", model, plan[0], job.id)
                 self._sleep(delay)
         return None
 

@@ -163,7 +163,7 @@ def _float(name: str, default: float) -> float:
 class Settings:
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
-    gemini_fallback_model: str = "gemini-2.5-flash-lite"
+    gemini_fallback_model: str = "gemini-3.5-flash-lite"
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
     freelancer_oauth_token: str = ""  # optional

@@ -199,6 +199,26 @@ def test_falls_back_to_second_model_when_primary_fails():
     assert models_used == ["main-model", "main-model", "lite-model"]
 
 
+class QuotaError(Exception):
+    code = 429
+
+
+def test_quota_exhausted_model_is_skipped_for_rest_of_run():
+    models_used = []
+
+    class Client(FakeClient):
+        def generate_content(self, **kwargs):
+            models_used.append(kwargs["model"])
+            return super().generate_content(**kwargs)
+
+    client = Client([QuotaError("quota"), analysis_json(), analysis_json()])
+    settings = Settings(gemini_model="main-model", gemini_fallback_model="lite-model", gemini_interval=0.0)
+    scorer = GeminiScorer(settings, client=client, sleep=lambda s: None)
+    assert scorer.analyze(make_job(), "x") is not None
+    assert scorer.analyze(make_job(id="x:2"), "x") is not None
+    assert models_used == ["main-model", "lite-model", "lite-model"]
+
+
 def test_score_jobs_retries_then_succeeds_and_skips_failures():
     client = FakeClient([RuntimeError("429"), analysis_json(), "garbage", "garbage", "garbage", "garbage"])
     scorer = GeminiScorer(SETTINGS, client=client, sleep=lambda s: None)

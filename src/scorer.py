@@ -177,26 +177,35 @@ class GeminiScorer:
         )
         return resp.text or ""
 
-    def analyze(self, job: Job, bid_hint: str, attempts: int = 4) -> JobAnalysis | None:
+    def _models(self, per_model: int) -> list[str]:
+        """Primary model ``per_model`` times, then the fallback model ``per_model`` times."""
+        primary, fallback = self.settings.gemini_model, self.settings.gemini_fallback_model
+        plan = [primary] * per_model
+        if fallback and fallback != primary:
+            plan += [fallback] * per_model
+        return plan
+
+    def analyze(self, job: Job, bid_hint: str, per_model: int = 2) -> JobAnalysis | None:
+        """Try the primary model; if it keeps failing, switch to the fallback model."""
         prompt = build_prompt(job, bid_hint)
-        for attempt in range(1, attempts + 1):
-            # Last attempt falls back to a lighter model when the main one is overloaded.
-            model = self.settings.gemini_fallback_model if attempt == attempts and attempts > 2 else None
+        plan = self._models(per_model)
+        for attempt, model in enumerate(plan, 1):
             try:
                 return parse_analysis(self._generate(prompt, model))
             except ValidationError as exc:
-                log.warning("Gemini output invalid for %s (attempt %d): %d errors", job.id, attempt, exc.error_count())
+                log.warning("%s output invalid for %s (attempt %d): %d errors", model, job.id, attempt, exc.error_count())
+                delay = 2.0
             except Exception as exc:  # API/network/quota errors
                 log.warning(
-                    "Gemini call failed for %s (attempt %d): %s %s %s",
-                    job.id, attempt, type(exc).__name__, getattr(exc, "code", ""),
+                    "%s call failed for %s (attempt %d): %s %s %s",
+                    model, job.id, attempt, type(exc).__name__, getattr(exc, "code", ""),
                     str(getattr(exc, "message", "") or exc)[:150].replace("\n", " "),
                 )
-                if attempt < attempts:
-                    self._sleep(15.0 * attempt)
-                continue
-            if attempt < attempts:
-                self._sleep(2.0)
+                delay = 5.0 * attempt
+            if attempt < len(plan):
+                if plan[attempt] != model:
+                    log.warning("switching %s -> %s for %s", model, plan[attempt], job.id)
+                self._sleep(delay)
         return None
 
 

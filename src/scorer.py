@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Callable
+from typing import Callable, TypeVar
 
 from pydantic import ValidationError
 
@@ -20,6 +20,8 @@ from .config import (
 from .models import Job, JobAnalysis, ScoredJob
 
 log = logging.getLogger(__name__)
+
+T = TypeVar("T")
 
 SYSTEM_PROMPT = f"""\
 You are a careful freelance-job analyst and proposal writer for ONE freelancer.
@@ -163,16 +165,16 @@ class GeminiScorer:
             client = genai.Client(api_key=settings.gemini_api_key)
         self.client = client
 
-    def _generate(self, prompt: str, model: str | None = None) -> str:
+    def _generate(self, prompt: str, model: str | None = None, system: str = SYSTEM_PROMPT, schema=JobAnalysis) -> str:
         from google.genai import types
 
         resp = self.client.models.generate_content(
             model=model or self.settings.gemini_model,
             contents=prompt,
             config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT,
+                system_instruction=system,
                 response_mime_type="application/json",
-                response_schema=JobAnalysis,
+                response_schema=schema,
                 temperature=0.4,
             ),
         )
@@ -192,7 +194,18 @@ class GeminiScorer:
         A model that answers 404 (gone) or 429 (quota exhausted) is skipped for the rest of
         the run instead of being retried.
         """
-        prompt = build_prompt(job, bid_hint)
+        return self.generate(build_prompt(job, bid_hint), parse_analysis, job.id, per_model=per_model)
+
+    def generate(
+        self,
+        prompt: str,
+        parse: Callable[[str], T],
+        label: str,
+        system: str = SYSTEM_PROMPT,
+        schema=JobAnalysis,
+        per_model: int = 2,
+    ) -> T | None:
+        """Generate + parse with the shared retry/fallback plan. Returns None if all attempts fail."""
         plan = self._models(per_model)
         attempt = 0
         while plan:
@@ -201,15 +214,15 @@ class GeminiScorer:
                 continue
             attempt += 1
             try:
-                return parse_analysis(self._generate(prompt, model))
+                return parse(self._generate(prompt, model, system, schema))
             except ValidationError as exc:
-                log.warning("%s output invalid for %s (attempt %d): %d errors", model, job.id, attempt, exc.error_count())
+                log.warning("%s output invalid for %s (attempt %d): %d errors", model, label, attempt, exc.error_count())
                 delay = 2.0
             except Exception as exc:  # API/network/quota errors
                 code = getattr(exc, "code", None)
                 log.warning(
                     "%s call failed for %s (attempt %d): %s %s %s",
-                    model, job.id, attempt, type(exc).__name__, code or "",
+                    model, label, attempt, type(exc).__name__, code or "",
                     str(getattr(exc, "message", "") or exc)[:150].replace("\n", " "),
                 )
                 delay = 5.0 * attempt
@@ -219,7 +232,7 @@ class GeminiScorer:
                     plan = [m for m in plan if m != model]
             if plan:
                 if plan[0] != model:
-                    log.warning("switching %s -> %s for %s", model, plan[0], job.id)
+                    log.warning("switching %s -> %s for %s", model, plan[0], label)
                 self._sleep(delay)
         return None
 

@@ -11,7 +11,7 @@ on:
         default: false
 
 permissions:
-  contents: write   # needed to commit data/seen_jobs.json
+  contents: write   # needed to commit data/ files
 
 concurrency:
   group: job-radar
@@ -46,15 +46,15 @@ jobs:
             python -m src.main
           fi
 
-      - name: Commit updated seen_jobs.json
+      - name: Commit updated data files
         if: ${{ inputs.dry_run != true }}
         run: |
-          if git diff --quiet -- data/seen_jobs.json; then
-            echo "No changes to seen_jobs.json"
+          git add data/seen_jobs.json data/job_log.jsonl
+          if git diff --cached --quiet; then
+            echo "No changes to data files"
           else
             git config user.name "job-radar-bot"
             git config user.email "job-radar-bot@users.noreply.github.com"
-            git add data/seen_jobs.json
             git commit -m "chore: update seen jobs [skip ci]"
             git push
           fi

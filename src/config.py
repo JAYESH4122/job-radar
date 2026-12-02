@@ -11,6 +11,8 @@ from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
 SEEN_JOBS_PATH = ROOT / "data" / "seen_jobs.json"
+JOB_LOG_PATH = ROOT / "data" / "job_log.jsonl"
+JOB_LOG_LIMIT = 1000
 
 load_dotenv(ROOT / ".env")
 

@@ -12,7 +12,7 @@ import logging
 import sys
 from typing import Callable
 
-from . import dedup, notifier, scorer
+from . import dedup, job_log, notifier, scorer
 from .config import SEEN_JOBS_PATH, Settings, load_settings
 from .models import Job
 from .sources import freelancer, remoteok, reddit_rss
@@ -78,6 +78,12 @@ def run(dry_run: bool, settings: Settings | None = None) -> int:
 
     scored, analysed = scorer.score_jobs(candidates, settings)
     top = scorer.select_top(scored, settings.min_score, settings.max_results)
+    if not dry_run:
+        try:
+            added = job_log.append_scored(scored)
+            log.info("job log: %d new entr%s", added, "y" if added == 1 else "ies")
+        except Exception as exc:  # logging must never break the daily run
+            log.warning("could not update job log: %s: %s", type(exc).__name__, exc)
     log.info("analysed=%d kept=%d (score >= %d)", len(analysed), len(top), settings.min_score)
 
     if dry_run:

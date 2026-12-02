@@ -151,6 +151,29 @@ def send_heartbeat(settings: Settings, collected: int, new: int, candidates: int
         return False
 
 
+def send_text(settings: Settings, text: str, html_mode: bool = True) -> bool:
+    """Send an arbitrary text message (used by the weekly summary). Never logs the URL/token."""
+    text = text if len(text) <= _SAFE_LIMIT else text[: _SAFE_LIMIT - 1] + "…"
+    payload = {"chat_id": settings.telegram_chat_id, "text": text, "disable_web_page_preview": True}
+    if html_mode:
+        payload["parse_mode"] = "HTML"
+    for attempt in range(1, 4):
+        try:
+            resp = _post(settings, payload)
+        except httpx.HTTPError as exc:
+            log.warning("telegram send error (%s), attempt %d", type(exc).__name__, attempt)
+            time.sleep(2 * attempt)
+            continue
+        if resp.status_code == 200:
+            return True
+        if resp.status_code == 429:
+            time.sleep(5)
+            continue
+        log.error("telegram send failed: HTTP %d", resp.status_code)
+        return False
+    return False
+
+
 def send_all(settings: Settings, items: list[ScoredJob]) -> list[ScoredJob]:
     """Send each job; returns those that were delivered."""
     sent: list[ScoredJob] = []
